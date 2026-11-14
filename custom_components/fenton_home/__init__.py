@@ -48,6 +48,7 @@ from .live_jobs import LiveJobs
 from .payload import Timestamps
 from .presence import Presence, async_start_presence
 from .sweep import async_start_sweep
+from .ui_publication import async_setup_ui_publication
 from .views import DailyCounter, register_views
 
 _LOGGER = logging.getLogger(__name__)
@@ -105,6 +106,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     for this setup to finish."""
     hass.async_create_task(async_import_legacy(hass))
     await async_setup_house_config(hass)
+    await async_setup_ui_publication(hass)
     return True
 
 

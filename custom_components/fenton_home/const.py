@@ -87,3 +87,21 @@ WS_HOUSE_CONFIG = "fenton_home/house_config"
 WS_HOUSE_CONFIG_SUBSCRIBE = "fenton_home/house_config/subscribe"
 SERVICE_RELOAD_HOUSE_CONFIG = "reload_house_config"
 ISSUE_HOUSE_CONFIG_INVALID = "house_config_invalid"
+
+#: The UI publication (``ui_publication.py``): the app's published layout, stored here by the Configurator (admin) and
+#: followed by the app over the websocket. Store key, history depth, size limits, asset folder under ``.storage``,
+#: the allowed asset content types, the websocket commands and the asset route.
+UI_PUBLICATION_STORE_KEY = "fenton_home.ui_publication"
+UI_PUBLICATION_STORE_VERSION = 1
+UI_PUBLICATION_HISTORY = 5
+UI_PUBLICATION_MAX_ENVELOPE_BYTES = 2 * 1024 * 1024 + 64 * 1024
+UI_PUBLICATION_MAX_CAPABILITIES = 512
+UI_ASSET_DIR = "fenton_home_ui_assets"
+UI_ASSET_MAX_BYTES = 15 * 1024 * 1024
+UI_ASSET_MAX_TOTAL_BYTES = 64 * 1024 * 1024
+UI_ASSET_TYPES = ("image/jpeg", "image/png", "image/heic", "image/webp")
+WS_UI_PUBLICATION_SUBSCRIBE = "fenton_home/ui_publication/subscribe"
+WS_UI_PUBLICATION_PUBLISH = "fenton_home/ui_publication/publish"
+WS_UI_PUBLICATION_GET = "fenton_home/ui_publication/get"
+WS_UI_PUBLICATION_ROLLBACK = "fenton_home/ui_publication/rollback"
+API_UI_ASSETS = "/api/fenton_home/ui_assets/{sha256}"
