@@ -113,7 +113,7 @@ def check_envelope(envelope: dict[str, Any]) -> tuple[str, list[str], set[str]]:
         raise PublicationError("bad_capabilities")
     if not is_hex64(envelope.get("assetManifestSha256")):
         raise PublicationError("bad_asset_manifest_hash")
-    if not is_hex64(envelope.get("documentSha256")):
+    if "documentSha256" in envelope and not is_hex64(envelope["documentSha256"]):  # optional: the app derives it
         raise PublicationError("bad_document_hash")
     return hashlib.sha256(raw).hexdigest(), list(capabilities), referenced_assets(envelope)
 

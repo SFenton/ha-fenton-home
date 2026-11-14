@@ -388,7 +388,7 @@ The native app's layout, published by the App Configurator (an administrator) an
 | Name | Direction | Data |
 |---|---|---|
 | `fenton_home/ui_publication/subscribe` | app to server (any signed-in user) | request `{capabilities: [str]}` (at most 512); result `null`, then an event now and after each publish or rollback: `{state: "published", epoch, revision, envelopeSha256, envelope}` (newest entry whose `capabilities` are all supported), `{state: "incompatible", epoch, revision, missing: [str]}`, or `{state: "unpublished"}` |
-| `fenton_home/ui_publication/publish` | Configurator to server (administrator) | request `{envelope}`; result `{epoch, revision, envelopeSha256}`; `invalid_format` with a reason code on a rejection |
+| `fenton_home/ui_publication/publish` | Configurator to server (administrator) | request `{envelope}` (`documentSha256` is optional: when present it must be 64 lowercase hex, the app derives it from the document); result `{epoch, revision, envelopeSha256}`; `invalid_format` with a reason code on a rejection |
 | `fenton_home/ui_publication/get` | Configurator to server (administrator) | result `{epoch, current, history (no envelopes), assets: {sha256: {contentType, size}}}` |
 | `fenton_home/ui_publication/rollback` | Configurator to server (administrator) | request `{revision}`; result `{epoch, revision, envelopeSha256}` |
 | `POST /api/fenton_home/ui_assets/{sha256}` | Configurator to server (administrator) | raw body, `Content-Type` one of `image/jpeg`, `image/png`, `image/heic`, `image/webp`; the body must hash to `{sha256}` |

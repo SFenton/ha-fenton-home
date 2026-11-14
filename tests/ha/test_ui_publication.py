@@ -172,7 +172,7 @@ async def test_a_saved_store_is_read_back(hass: HomeAssistant, hass_storage) -> 
     (lambda e: e.pop("capabilities"), "bad_capabilities"),
     (lambda e: e.update(assetManifestSha256="ABC"), "bad_asset_manifest_hash"),
     (lambda e: e.update(assetManifestSha256="A" * 64), "bad_asset_manifest_hash"),
-    (lambda e: e.pop("documentSha256"), "bad_document_hash"),
+    (lambda e: e.update(documentSha256="A" * 64), "bad_document_hash"),
     (lambda e: e.update(documentSha256=5), "bad_document_hash"),
     (lambda e: e.update(document=[]), "bad_document"),
     (lambda e: e["document"].update(assets="no"), "bad_assets"),
@@ -189,6 +189,15 @@ async def test_a_malformed_envelope_is_rejected_without_echo(hass: HomeAssistant
     assert answer["error"]["message"] == reason
     assert "secret-label" not in json.dumps(answer)
     assert publication(hass).data["current"] is None and publication(hass).data["revision"] == 0
+
+
+async def test_an_envelope_without_document_sha256_is_accepted(hass: HomeAssistant, hass_ws_client) -> None:
+    await start(hass)
+    ws = await hass_ws_client()
+    body = envelope("no-document-hash")
+    body.pop("documentSha256")
+    answer = await call(ws, 1, PUBLISH, envelope=body)
+    assert answer["success"] is True and answer["result"]["revision"] == 1
 
 
 async def test_publish_needs_an_object_envelope(hass: HomeAssistant, hass_ws_client) -> None:
