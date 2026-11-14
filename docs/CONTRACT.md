@@ -380,3 +380,16 @@ One document, `/config/fenton_home/house.yaml` (or `house.json`; YAML wins), ser
 | `fenton_home.reload_house_config` | administrator to server (service) | none; reads the file again and notifies subscribers |
 
 A file that fails the checks (not a mapping, no integer `schema` of 1 or more, a section that is neither mapping nor list, NaN or Infinity, nested too deeply, unreadable, over 256 KB) raises the `house_config_invalid` Repair and the last good document stays in service.
+
+## UI publication
+
+The native app's layout, published by the App Configurator (an administrator) and followed by the app. The integration stores one JSON envelope (opaque to it), the five previous ones and the content-addressed image assets; the app validates. Details: README, "UI publication".
+
+| Name | Direction | Data |
+|---|---|---|
+| `fenton_home/ui_publication/subscribe` | app to server (any signed-in user) | request `{capabilities: [str]}` (at most 512); result `null`, then an event now and after each publish or rollback: `{state: "published", epoch, revision, envelopeSha256, envelope}` (newest entry whose `capabilities` are all supported), `{state: "incompatible", epoch, revision, missing: [str]}`, or `{state: "unpublished"}` |
+| `fenton_home/ui_publication/publish` | Configurator to server (administrator) | request `{envelope}`; result `{epoch, revision, envelopeSha256}`; `invalid_format` with a reason code on a rejection |
+| `fenton_home/ui_publication/get` | Configurator to server (administrator) | result `{epoch, current, history (no envelopes), assets: {sha256: {contentType, size}}}` |
+| `fenton_home/ui_publication/rollback` | Configurator to server (administrator) | request `{revision}`; result `{epoch, revision, envelopeSha256}` |
+| `POST /api/fenton_home/ui_assets/{sha256}` | Configurator to server (administrator) | raw body, `Content-Type` one of `image/jpeg`, `image/png`, `image/heic`, `image/webp`; the body must hash to `{sha256}` |
+| `GET /api/fenton_home/ui_assets/{sha256}` | app to server (any signed-in user) | the bytes; `Cache-Control: private, max-age=31536000, immutable`, `ETag: "<sha256>"` |
