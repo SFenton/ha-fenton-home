@@ -222,6 +222,22 @@ The integration can serve one configuration document to the S+H app, so house-sp
 - YAML anchors and aliases are not limited (only an administrator can write the file); a file that expands to something huge is the author's doing.
 - Keep the file out of this repository: it describes your own house.
 
+## UI publication (1.4)
+
+The App Configurator publishes the native app's layout into Home Assistant and the app follows it over its one websocket, the way it follows the house configuration. The integration keeps one *envelope* (opaque JSON; the app is the full validator), a history of the previous five, and the image assets the layout references.
+
+- **Storage:** the store `fenton_home.ui_publication` holds an `epoch` (created once; changes only if the store is reset), a `revision` the integration assigns (+1 per publish or rollback), the `current` entry and up to 5 older ones. Each entry is `{revision, publishedAt, publishedBy, envelopeSha256, capabilities, envelope}`; `envelopeSha256` is the SHA-256 of the canonical JSON (`sort_keys`, `(",", ":")` separators, UTF-8) and is for change detection only.
+- **Checks on publish:** the envelope is an object of at most 2 MiB + 64 KiB as canonical JSON; `capabilities` is a list of strings; `assetManifestSha256` is lowercase SHA-256 hex and `documentSha256` is lowercase SHA-256 hex when present (optional: the app derives it from the document); every hash in `document.assets[].sha256` is already stored. A rejection is `invalid_format` with a short reason (`too_large`, `not_json`, `too_deep`, `bad_capabilities`, `bad_asset_manifest_hash`, `bad_document_hash`, `bad_document`, `bad_assets`, `missing_asset`), never the content.
+- **Websocket commands:**
+  - `fenton_home/ui_publication/subscribe` `{capabilities: [str]}` (any signed-in user, at most 512 items) answers with a result, then an event now and after each publish or rollback: `{state: "published", epoch, revision, envelopeSha256, envelope}` for the newest entry (current first, then the history) whose `capabilities` are all in the request; `{state: "incompatible", epoch, revision, missing: [str]}` when the current entry does not fit and no older one does; `{state: "unpublished"}` when nothing is published. Unsubscribe with `unsubscribe_events`.
+  - `fenton_home/ui_publication/publish` `{envelope}` (administrators) returns `{epoch, revision, envelopeSha256}` and notifies subscribers.
+  - `fenton_home/ui_publication/get` `{}` (administrators) returns `{epoch, current, history, assets}`: `current` in full, `history` without envelopes, `assets` as `{sha256: {contentType, size}}` so the Configurator can skip uploads.
+  - `fenton_home/ui_publication/rollback` `{revision}` (administrators) makes a history entry current under a new revision (`not_found` for a revision not in the history) and notifies subscribers.
+- **Assets:** files under `/config/.storage/fenton_home_ui_assets/<sha256>`, `image/jpeg`, `image/png`, `image/heic` or `image/webp`, at most 15 MiB each and 64 MiB in total. An asset that no entry (current or history) references is deleted after the next publish or rollback.
+  - `POST /api/fenton_home/ui_assets/{sha256}` (administrators): the raw body with its `Content-Type`; the integration hashes the body and answers 400 `hash_mismatch` when it differs. 201 when stored, 200 when already there; 413 too large, 415 wrong type, 507 store full.
+  - `GET /api/fenton_home/ui_assets/{sha256}` (any signed-in user): the bytes with the stored type, `Cache-Control: private, max-age=31536000, immutable` and `ETag: "<sha256>"`; 404 when unknown.
+- Envelope contents and tokens are never logged.
+
 ## How it works
 
 `docs/CONTRACT.md` is the wire contract with the app. In short:
