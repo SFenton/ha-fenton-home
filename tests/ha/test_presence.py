@@ -86,10 +86,10 @@ class World:
 
     async def person(self, name: str, owner: str, trackers: list[str]) -> str:
         await person.async_create_person(self.hass, name, user_id=await self.user(owner), device_trackers=trackers)
-        return self.hass.data["person"][1].async_items()[-1]["id"]
+        return self.hass.data["person"].storage_collection.async_items()[-1]["id"]
 
     def person_trackers(self, pid: str) -> list[str]:
-        return list(self.hass.data["person"][1].data[pid]["device_trackers"])
+        return list(self.hass.data["person"].storage_collection.data[pid]["device_trackers"])
 
     def inputs(self, composite: str) -> list[str]:
         return [c["entity"] for c in self.composites[composite].options["entity_id"]]
@@ -282,7 +282,7 @@ async def test_a_person_without_a_composite_is_left_alone_with_a_repair(hass, wo
     assert ir.async_get(hass).async_get_issue(DOMAIN, f"{ISSUE_PRESENCE_NO_COMPOSITE}_{pid}")
     # The repair clears once the person has a composite.
     world.composite("device_tracker.stephen_location", ["device_tracker.duo"])
-    await hass.data["person"][1].async_update_item(pid, {"device_trackers": ["device_tracker.stephen_location",
+    await hass.data["person"].storage_collection.async_update_item(pid, {"device_trackers": ["device_tracker.stephen_location",
                                                                            "device_tracker.duo"]})
     await p.async_reconcile()
     assert world.person_trackers(pid) == ["device_tracker.stephen_location"]
@@ -330,7 +330,7 @@ async def test_idempotent_no_writes_when_nothing_differs(hass, world) -> None:
     p = presence(hass, **ON)
     assert await p.async_reconcile()
     with patch.object(hass.config_entries, "async_update_entry") as update, \
-            patch.object(hass.data["person"][1], "async_update_item") as update_person:
+            patch.object(hass.data["person"].storage_collection, "async_update_item") as update_person:
         assert await p.async_reconcile() == [] and await p.async_reconcile() == []
     update.assert_not_called()
     update_person.assert_not_called()
@@ -419,9 +419,9 @@ async def test_the_entry_runs_presence_and_its_options_are_in_the_flow(hass, wor
 async def test_on_the_real_state_a_known_tracker_is_moved_into_the_composite_then_restored(hass, world) -> None:
     """Add ``device_tracker.iphone_17_pro`` to Stephen the way mobile_app would, with the composites in the UI."""
     await _build_real(hass, world, unknown_owner="stephen", source=SOURCE_USER)
-    pid = next(p["id"] for p in hass.data["person"][1].async_items() if p["name"] == "Stephen Fenton")
+    pid = next(p["id"] for p in hass.data["person"].storage_collection.async_items() if p["name"] == "Stephen Fenton")
     original = world.inputs("device_tracker.stephen_location")
-    await hass.data["person"][1].async_update_item(pid, {"device_trackers": [
+    await hass.data["person"].storage_collection.async_update_item(pid, {"device_trackers": [
         "device_tracker.stephen_location", "device_tracker.iphone_17_pro"]})
     await presence(hass, **ON, **{CONF_PRESENCE_EXCLUDE: ["device_tracker.iphone_18_pro", "device_tracker.ipad"]}).async_reconcile()
     assert world.inputs("device_tracker.stephen_location") == [*original, "device_tracker.iphone_17_pro"]
