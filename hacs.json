@@ -1,7 +1,7 @@
 {
   "name": "S+H Home Integration",
   "render_readme": true,
-  "homeassistant": "2026.2.0",
+  "homeassistant": "2026.11.0",
   "content_in_root": false,
   "zip_release": false
 }

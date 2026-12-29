@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.components.person.const import DATA_PERSON
 from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
@@ -49,12 +50,13 @@ from .const import (
 )
 
 if TYPE_CHECKING:
+    from homeassistant.components.person import PersonStorageCollection
+
     from . import PushRuntime
 
 _LOGGER = logging.getLogger(__name__)
 
 COMPOSITE = "composite"
-PERSON = "person"
 TRACKER = "device_tracker"
 #: Composite's option keys (``composite/const.py``).
 CONF_ENTITY_ID, CONF_ENTITY, CONF_ALL_STATES, CONF_USE_PICTURE = "entity_id", "entity", "all_states", "use_picture"
@@ -125,10 +127,16 @@ def _input_cfgs(entry: ConfigEntry) -> list[dict[str, Any]]:
     return [dict(cfg) for cfg in entry.options.get(CONF_ENTITY_ID, [])]
 
 
+def _person_store(hass: HomeAssistant) -> PersonStorageCollection | None:
+    """The person integration's stored people, or None while it is not set up (``PersonData``, Home Assistant 2026.11)."""
+    data = hass.data.get(DATA_PERSON)
+    return data.storage_collection if data is not None else None
+
+
 def _persons(hass: HomeAssistant) -> list[dict[str, Any]]:
     """People stored in Home Assistant (the ones ``person/update`` can change)."""
-    data = hass.data.get(PERSON)
-    return list(data[1].async_items()) if data else []
+    store = _person_store(hass)
+    return list(store.async_items()) if store is not None else []
 
 
 async def composite_installed(hass: HomeAssistant) -> bool:
@@ -216,8 +224,8 @@ class Presence:
     def start(self) -> None:
         hass = self.hass
         self._unsubs.append(hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._registry_event))
-        if (data := hass.data.get(PERSON)) is not None:
-            self._unsubs.append(data[1].async_add_listener(self._person_changed))
+        if (store := _person_store(hass)) is not None:
+            self._unsubs.append(store.async_add_listener(self._person_changed))
         if hass.state is CoreState.running:
             self.request(0)
         else:
@@ -282,9 +290,9 @@ class Presence:
             return plan.actions
         for entry, options in plan.composite_writes:
             self.hass.config_entries.async_update_entry(entry, options=options)
-        persons = self.hass.data.get(PERSON)
+        store = _person_store(self.hass)
         for pid, trackers in plan.person_writes:
-            await persons[1].async_update_item(pid, {"device_trackers": trackers})
+            await store.async_update_item(pid, {"device_trackers": trackers})
         for action in plan.actions:
             _LOGGER.info("Presence changed %s", action.description)
         return plan.actions
