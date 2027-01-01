@@ -38,6 +38,7 @@ from .const import (
 from .devices import async_watch_removals
 from .house_config import async_setup_house_config
 from .house_config import get as house_config
+from .http_broker import async_setup_http_broker
 from .legacy import (
     async_import_legacy,
     async_register_alias_service,
@@ -107,6 +108,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.async_create_task(async_import_legacy(hass))
     await async_setup_house_config(hass)
     await async_setup_ui_publication(hass)
+    await async_setup_http_broker(hass)
     return True
 
 

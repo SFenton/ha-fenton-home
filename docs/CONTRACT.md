@@ -14,6 +14,28 @@ events are unchanged.
 
 **v2.1 (integration 1.1.0)** adds `POST /api/fenton_home/devices/unregister` (section 2a). Nothing existing changes.
 
+## 12. Connections & Secrets Broker (integration 1.5.0)
+
+All websocket routes below require HA authentication; the eight configuration/test commands require an administrator.
+
+| Websocket command | Payload | Result |
+|---|---|---|
+| `fenton_home/connections/list` | `{}` | `{revision, connections}` |
+| `fenton_home/connections/put` | `{connection, expectedRevision?}` | `{revision, connection, secretCleared}` |
+| `fenton_home/connections/delete` | `{connectionId, cascade?, expectedRevision?}` | `{revision, deletedRequestIds}` |
+| `fenton_home/connections/secret_set` | `{connectionId, secret, expectedRevision?}` | `{id, hasSecret, revision}` |
+| `fenton_home/requests/list` | `{connectionId?}` | `{revision, requests}` |
+| `fenton_home/requests/put` | `{request, expectedRevision?}` | `{revision, request}` |
+| `fenton_home/requests/delete` | `{requestId, expectedRevision?}` | `{revision, wasPublished}` |
+| `fenton_home/request/test` | `{requestId, params?, body?, confirmWrite?, file?}` | `{ok, status, durationMs, contentType, bytes, body}` or `image: {mimeType, base64}` |
+| `fenton_home/request/run` | `{requestId, params?, body?, purpose?: "read"|"action"}` | `{status, contentType, headers, body}` |
+
+IDs match `^[a-z][a-z0-9_-]{0,63}$`. Connection `secret` is never accepted by `connections/put` or returned; `hasSecret` is its only public representation. Headers return `{name, hasValue: true}`. A changed origin, auth type or false-to-true private-network flag clears retained secrets/header values; resend any header value that must be kept. `ha-internal` uses the caller’s refresh token and permits only non-blocklisted `/api/` routes (no images/uploads in v1).
+
+Authenticated `GET /api/fenton_home/http_proxy/{request_id}` serves binary images; optional `?p=` is unpadded base64url canonical JSON. It verifies magic bytes, provides ETag/304 and private caching, and refuses `authSig`. Client `POST` handles uploads for both stored upstream verbs `POST` and `PUT`: multipart `params` (JSON) plus one `file`, or raw bytes with `?p=`. The configured encoding controls multipart versus binary upstream. No 401/403 from an upstream is relayed as HA authentication failure: it becomes 502 `upstream_status`.
+
+Runtime checks are auth → ID/rate → publication (current and history) → access/write/transport → params/body → secret → slots → URL/DNS/SSRF/redirect → status/type/cap/parse/scrub. The broker never retries, never follows a write redirect, and allows at most three same-origin GET redirects. It sends `Accept-Encoding: identity`; other response encodings are refused. The private vault is owner-only `0600`, not encrypted, and included in HA backups. Corruption fails closed without replacing the file. Do not enable `homeassistant.components.websocket_api: debug` while setting secrets.
+
 ## 1. Ask the integration where to point pushes
 
 `GET /api/fenton_home/config` (Home Assistant access token) →

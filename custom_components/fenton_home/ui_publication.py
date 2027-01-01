@@ -53,6 +53,7 @@ from .const import (
     WS_UI_PUBLICATION_ROLLBACK,
     WS_UI_PUBLICATION_SUBSCRIBE,
 )
+from .http_body import BodyTooLarge, read_capped
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -413,13 +414,12 @@ class UIAssetView(HomeAssistantView):
             return web.json_response({"error": "bad_hash"}, status=HTTPStatus.BAD_REQUEST)
         if request.content_length is not None and request.content_length > UI_ASSET_MAX_BYTES:
             return web.json_response({"error": "too_large"}, status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
-        body = bytearray()
-        async for chunk in request.content.iter_chunked(64 * 1024):
-            body += chunk
-            if len(body) > UI_ASSET_MAX_BYTES:
-                return web.json_response({"error": "too_large"}, status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         try:
-            created = await get(request.app[KEY_HASS]).async_store_asset(sha256, request.content_type, bytes(body))
+            body = await read_capped(request.content, UI_ASSET_MAX_BYTES)
+        except BodyTooLarge:
+            return web.json_response({"error": "too_large"}, status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        try:
+            created = await get(request.app[KEY_HASS]).async_store_asset(sha256, request.content_type, body)
         except PublicationError as err:
             status = {
                 "unsupported_type": HTTPStatus.UNSUPPORTED_MEDIA_TYPE,

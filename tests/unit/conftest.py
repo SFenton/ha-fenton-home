@@ -13,7 +13,7 @@ if "fenton_home" not in sys.modules:
     package = types.ModuleType("fenton_home")
     package.__path__ = [str(PACKAGE)]
     sys.modules["fenton_home"] = package
-    for name in ("const", "entities", "snapshot", "model", "controls", "problems", "jobs", "slots", "engine", "live", "payload", "apns"):
+    for name in ("const", "entities", "snapshot", "model", "controls", "problems", "jobs", "slots", "engine", "live", "payload", "apns", "http_policy"):
         spec = importlib.util.spec_from_file_location(f"fenton_home.{name}", PACKAGE / f"{name}.py")
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module

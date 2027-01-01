@@ -4,6 +4,12 @@ A Home Assistant integration that delivers notifications to the **Fenton Home** 
 
 The app registers as an ordinary Home Assistant mobile device. Its push address is this integration, which signs pushes with your own APNs key and sends them straight to Apple. Nothing runs outside Home Assistant, and existing automations keep their notification data unchanged: tags, groups, buttons, interruption levels, camera snapshots and `clear_notification`.
 
+## Connections & Secrets Broker (1.5)
+
+Studio administrators configure generic HTTP connections and request templates in Home Assistant; published layouts carry only opaque request IDs. The broker owns origins, auth, headers, methods, DNS/SSRF policy, limits and secrets. Secrets and custom header values are write-only. A connection origin, auth type, or private-network opt-in change clears retained secrets and header values. Runtime calls require publication membership; delete a request or connection for immediate revocation, including history.
+
+The vault is `.storage/fenton_home.http_broker`: private permissions are `0600` (not encryption at rest), and standard Home Assistant backups include it. Keep backups private; rotate service credentials and clear or replace the stored secret when revoking access. Administrators are trusted; published request parameters are not bound to a particular layout, and private-network opt-in trusts DNS within private ranges. Never enable `homeassistant.components.websocket_api: debug` when setting secrets: Home Assistant may log incoming websocket messages before the broker receives them.
+
 ## Install
 
 1. HACS → Integrations → ⋮ → Custom repositories → add `https://github.com/SFenton/ha-fenton-home` (category Integration), then download **S+H Home Integration** and restart Home Assistant.

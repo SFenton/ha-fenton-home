@@ -62,6 +62,7 @@ def invalid_issue(hass: HomeAssistant):
 
 
 async def test_a_connection_needs_a_token(hass: HomeAssistant, hass_client_no_auth) -> None:
+    from .conftest import close_unauthenticated
     await write(hass, "house.json", json.dumps(DEMO))
     await start(hass)
     client = await hass_client_no_auth()
@@ -69,6 +70,7 @@ async def test_a_connection_needs_a_token(hass: HomeAssistant, hass_client_no_au
     assert (await ws.receive_json())["type"] == "auth_required"
     await ws.send_json({"id": 1, "type": WS_HOUSE_CONFIG})
     assert (await ws.receive_json())["type"] == "auth_invalid"
+    await close_unauthenticated(ws, client, hass)
 
 
 async def test_a_non_admin_user_can_read(hass: HomeAssistant, hass_ws_client, hass_read_only_access_token) -> None:

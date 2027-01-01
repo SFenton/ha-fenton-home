@@ -97,11 +97,14 @@ async def upload(client, body: bytes = PNG, content_type: str = "image/png", sha
 # MARK: - Auth and roles
 
 async def test_a_connection_needs_a_token(hass: HomeAssistant, hass_client_no_auth) -> None:
+    from .conftest import close_unauthenticated
     await start(hass)
-    ws = await (await hass_client_no_auth()).ws_connect("/api/websocket")
+    client = await hass_client_no_auth()
+    ws = await client.ws_connect("/api/websocket")
     assert (await ws.receive_json())["type"] == "auth_required"
     await ws.send_json({"id": 1, "type": SUBSCRIBE, "capabilities": []})
     assert (await ws.receive_json())["type"] == "auth_invalid"
+    await close_unauthenticated(ws, client, hass)
 
 
 async def test_publish_get_and_rollback_are_admin_only(hass: HomeAssistant, hass_ws_client,
