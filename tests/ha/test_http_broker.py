@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import copy
 import gzip
 import hashlib
 import json
@@ -121,7 +122,7 @@ async def upstream(hass):
         return web.json_response({"method": request.method, "path": request.path, "query": dict(request.query),
                                   "header": request.headers.get("X-Token"), "auth": request.headers.get("Authorization"),
                                   "bytes": len(raw)})
-    app = web.Application()
+    app = web.Application(client_max_size=HTTP_UPLOAD_MAX_BYTES + HTTP_PARAMS_MAX_BYTES + HTTP_MULTIPART_OVERHEAD_BYTES + 1024)
     app.router.add_route("*", "/{tail:.*}", handle)
     server = TestServer(app)
     await server.start_server(access_log=None)
@@ -299,6 +300,64 @@ async def test_client_post_upload_targets_stored_method(hass, hass_client, upstr
         assert b"upload.png" in calls[-1][3]
     else:
         assert calls[-1][3] == PNG
+
+
+@pytest.mark.parametrize("max_bytes", [1024, HTTP_UPLOAD_MAX_BYTES])
+async def test_multipart_file_boundary_allows_framing_overhead(hass, hass_client, upstream, max_bytes):
+    broker = await start(hass)
+    server, calls = upstream
+    base = str(server.make_url("/")).rstrip("/")
+    template = {"type": "upload", "encoding": "multipart", "contentTypes": ["image/png"], "maxBytes": max_bytes}
+    await put(broker, connection(base, allowPrivateNetwork=True), request(method="PUT", allowWrite=True, bodyTemplate=template))
+    await publish(hass)
+    client = await hass_client()
+
+    def multipart(size):
+        form = aiohttp.FormData()
+        form.add_field("params", "{}", content_type="application/json")
+        form.add_field("file", PNG + b"x" * (size - len(PNG)), filename="evil.png", content_type="image/png")
+        return form()
+
+    payload = multipart(max_bytes)
+    assert payload.size > max_bytes
+    response = await client.post("/api/fenton_home/http_proxy/items", data=payload)
+    assert response.status == 200, await response.text()
+    assert len(calls) == 1 and calls[-1][0] == "PUT"
+
+    payload = multipart(max_bytes + 1)
+    response = await client.post("/api/fenton_home/http_proxy/items", data=payload)
+    assert response.status == 413
+    assert await response.json() == {"error": "upload_too_large"}
+    assert len(calls) == 1
+
+
+async def test_request_body_defaults_are_returned_by_put_and_list(hass, hass_ws_client):
+    await start(hass)
+    ws = await hass_ws_client()
+    assert (await call(ws, 1, WS_HTTP_CONNECTIONS_PUT, connection=connection()))["success"]
+    client_json = request(id="client-json", method="POST", bodyTemplate={"type": "client-json"})
+    upload = request(id="upload", method="PUT", bodyTemplate={"type": "upload", "encoding": "binary", "contentTypes": ["image/png"]})
+    for index, definition, expected in ((2, client_json, HTTP_BODY_MAX_BYTES), (3, upload, HTTP_UPLOAD_MAX_BYTES)):
+        result = await call(ws, index, WS_HTTP_REQUESTS_PUT, request=definition)
+        assert result["success"] and result["result"]["request"]["bodyTemplate"]["maxBytes"] == expected
+        assert "maxBytes" not in definition["bodyTemplate"]
+    result = await call(ws, 4, WS_HTTP_REQUESTS_LIST)
+    assert result["success"]
+    assert {item["id"]: item["bodyTemplate"]["maxBytes"] for item in result["result"]["requests"]} == {
+        "client-json": HTTP_BODY_MAX_BYTES, "upload": HTTP_UPLOAD_MAX_BYTES,
+    }
+    from custom_components.fenton_home.http_broker import HttpBroker
+    stored = copy.deepcopy(hass.data[DATA_HTTP_BROKER].data)
+    for item in stored["requests"].values():
+        del item["bodyTemplate"]["maxBytes"]
+    reloaded = HttpBroker(hass)
+    with patch.object(reloaded._store, "async_load", AsyncMock(return_value=stored)):
+        await reloaded.async_load()
+    assert reloaded._available
+    assert {item["id"]: item["bodyTemplate"]["maxBytes"] for item in (await reloaded.requests_list())["requests"]} == {
+        "client-json": HTTP_BODY_MAX_BYTES, "upload": HTTP_UPLOAD_MAX_BYTES,
+    }
+    assert all("maxBytes" not in item["bodyTemplate"] for item in stored["requests"].values())
 
 
 @pytest.mark.parametrize("name,mime", [("png", "image/png"), ("jpeg", "image/jpeg"), ("gif", "image/gif"), ("webp", "image/webp"), ("heic", "image/heic")])

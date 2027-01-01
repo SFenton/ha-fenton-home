@@ -502,7 +502,7 @@ def normalize_request(value, connection):
             used |= _placeholders(entry["value"])
     elif kind == "client-json":
         _keys(body, ("type", "maxBytes"), ("type",))
-        _int(body.get("maxBytes", HTTP_BODY_MAX_BYTES), 1, HTTP_BODY_MAX_BYTES)
+        body = {**body, "maxBytes": _int(body.get("maxBytes", HTTP_BODY_MAX_BYTES), 1, HTTP_BODY_MAX_BYTES)}
     elif kind == "upload":
         _keys(body, ("type", "encoding", "fileField", "fields", "contentTypes", "maxBytes"), ("type", "encoding", "contentTypes"))
         if method not in ("POST", "PUT") or body["encoding"] not in ("multipart", "binary"):
@@ -515,7 +515,7 @@ def normalize_request(value, connection):
             fail()
         if not isinstance(body["contentTypes"], list) or not 1 <= len(body["contentTypes"]) <= len(MIMES) or not all(x in MIMES for x in body["contentTypes"]) or len(set(body["contentTypes"])) != len(body["contentTypes"]):
             fail()
-        _int(body.get("maxBytes", HTTP_UPLOAD_MAX_BYTES), 1, HTTP_UPLOAD_MAX_BYTES)
+        body = {**body, "maxBytes": _int(body.get("maxBytes", HTTP_UPLOAD_MAX_BYTES), 1, HTTP_UPLOAD_MAX_BYTES)}
         for entry in _entries(body.get("fields", []), 32):
             used |= _placeholders(entry["value"])
     else:

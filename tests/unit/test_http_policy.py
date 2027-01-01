@@ -3,6 +3,7 @@
 import base64
 import pytest
 
+from fenton_home.const import HTTP_BODY_MAX_BYTES, HTTP_UPLOAD_MAX_BYTES
 from fenton_home.http_policy import (
     BrokerError, address_allowed, check_url, connection_view, header_name, identifier, internal_path,
     normalize_connection, normalize_request, normalize_url, redirect_url, referenced_requests, render,
@@ -103,6 +104,24 @@ def test_typed_json_optional_and_headers():
     assert render(r, {"data": [], "opt": "x"})[1] == [("opt", "x")]
     with pytest.raises(BrokerError):
         render(r, {"data": "x", "other": 1})
+
+
+@pytest.mark.parametrize("template,method,default", [
+    ({"type": "client-json"}, "POST", HTTP_BODY_MAX_BYTES),
+    ({"type": "upload", "encoding": "multipart", "contentTypes": ["image/png"]}, "PUT", HTTP_UPLOAD_MAX_BYTES),
+    ({"type": "upload", "encoding": "binary", "contentTypes": ["image/png"]}, "POST", HTTP_UPLOAD_MAX_BYTES),
+])
+def test_body_max_bytes_defaults_are_concrete(template, method, default):
+    c, _ = normalize_connection(conn())
+    result = normalize_request(req(method=method, allowWrite=True, bodyTemplate=template), c)
+    assert result["bodyTemplate"]["maxBytes"] == default
+    assert "maxBytes" not in template
+    assert normalize_request(result, c)["bodyTemplate"]["maxBytes"] == default
+    explicit = normalize_request(req(method=method, allowWrite=True, bodyTemplate={**template, "maxBytes": 1024}), c)
+    assert explicit["bodyTemplate"]["maxBytes"] == 1024
+    for invalid in (0, default + 1):
+        with pytest.raises(BrokerError):
+            normalize_request(req(method=method, allowWrite=True, bodyTemplate={**template, "maxBytes": invalid}), c)
 
 
 def test_magic_scrub_and_walker():

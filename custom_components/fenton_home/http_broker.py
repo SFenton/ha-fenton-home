@@ -33,7 +33,7 @@ from homeassistant.util.hass_dict import HassKey
 from yarl import URL
 
 from .const import *
-from .http_body import BodyTooLarge, read_capped
+from .http_body import BodyTooLarge, CappedStream, read_capped
 from .http_policy import (
     ERRORS, IMAGES, MIMES, BrokerError, address_allowed, check_url, connection_view, fail, header_name, identifier,
     internal_path, is_private, normalize_connection, normalize_request, origin, redirect_url, referenced_requests,
@@ -113,7 +113,13 @@ def _valid(data):
             if key != norm["id"] or norm != conn:
                 return False
         for key, req in data["requests"].items():
-            if not isinstance(req, dict) or req.get("connectionId") not in data["connections"] or normalize_request(req, data["connections"][req["connectionId"]]) != req or key != req["id"]:
+            if not isinstance(req, dict) or req.get("connectionId") not in data["connections"]:
+                return False
+            normalized = normalize_request(req, data["connections"][req["connectionId"]])
+            comparison = req
+            if isinstance(req.get("bodyTemplate"), dict) and req["bodyTemplate"].get("type") in ("client-json", "upload") and "maxBytes" not in req["bodyTemplate"]:
+                comparison = {**req, "bodyTemplate": {**req["bodyTemplate"], "maxBytes": normalized["bodyTemplate"]["maxBytes"]}}
+            if normalized != comparison or key != req["id"]:
                 return False
     except (BrokerError, TypeError, ValueError):
         return False
@@ -213,7 +219,9 @@ class HttpBroker:
             self._available = False
             _LOGGER.warning("HTTP broker storage unavailable")
         elif stored is not None:
-            self.data = stored
+            self.data = copy.deepcopy(stored)
+            for key, req in self.data["requests"].items():
+                self.data["requests"][key] = normalize_request(req, self.data["connections"][req["connectionId"]])
 
     @callback
     def _changed(self):
@@ -772,11 +780,17 @@ class HttpProxyView(HomeAssistantView):
             req, conn = await broker._access(request_id, user)
             if req["bodyTemplate"]["type"] != "upload" or req["method"] not in ("POST", "PUT") or not req["allowWrite"]:
                 fail("write_not_allowed" if req["method"] not in ("POST", "PUT") or not req["allowWrite"] else "use_websocket")
-            if request.content_length is not None and request.content_length > HTTP_UPLOAD_MAX_BYTES:
-                fail("upload_too_large")
+            file_max = min(req["bodyTemplate"].get("maxBytes", HTTP_UPLOAD_MAX_BYTES), HTTP_UPLOAD_MAX_BYTES)
             if request.content_type == "multipart/form-data":
+                outer_max = file_max + HTTP_PARAMS_MAX_BYTES + HTTP_MULTIPART_OVERHEAD_BYTES
+                if request.content_length is not None and request.content_length > outer_max:
+                    fail("upload_too_large")
                 reader = await request.multipart()
-                part = await reader.next()
+                reader._content = CappedStream(request.content, outer_max)
+                try:
+                    part = await reader.next()
+                except BodyTooLarge:
+                    fail("upload_too_large")
                 if part is None or part.name != "params" or part.headers.get("Content-Type", "").split(";")[0] != "application/json":
                     fail()
                 try:
@@ -795,18 +809,23 @@ class HttpProxyView(HomeAssistantView):
                 if content_type not in req["bodyTemplate"]["contentTypes"]:
                     fail("unsupported_upload")
                 try:
-                    raw = await read_capped(part, req["bodyTemplate"].get("maxBytes", HTTP_UPLOAD_MAX_BYTES))
+                    raw = await read_capped(part, file_max)
                 except BodyTooLarge:
                     fail("upload_too_large")
-                if await reader.next() is not None:
-                    fail()
+                try:
+                    if await reader.next() is not None:
+                        fail()
+                except BodyTooLarge:
+                    fail("upload_too_large")
             else:
+                if request.content_length is not None and request.content_length > file_max:
+                    fail("upload_too_large")
                 params = _query_params(request)
                 content_type = request.content_type.lower()
                 if content_type not in req["bodyTemplate"]["contentTypes"]:
                     fail("unsupported_upload")
                 try:
-                    raw = await read_capped(request.content, req["bodyTemplate"].get("maxBytes", HTTP_UPLOAD_MAX_BYTES))
+                    raw = await read_capped(request.content, file_max)
                 except BodyTooLarge:
                     fail("upload_too_large")
             result = await broker.run(user, request_id, params, file=(content_type, "upload", raw), caller=request.get(KEY_HASS_REFRESH_TOKEN_ID), rate=False)
