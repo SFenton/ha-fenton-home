@@ -331,6 +331,47 @@ async def test_multipart_file_boundary_allows_framing_overhead(hass, hass_client
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("framing", ["single_header", "many_headers", "wrong_boundary", "truncated"])
+async def test_chunked_multipart_rejects_oversized_or_malformed_framing(hass, hass_client, upstream, caplog, framing):
+    broker = await start(hass)
+    server, calls = upstream
+    base = str(server.make_url("/")).rstrip("/")
+    template = {"type": "upload", "encoding": "multipart", "contentTypes": ["image/png"], "maxBytes": 1024}
+    await put(broker, connection(base, allowPrivateNetwork=True), request(method="PUT", allowWrite=True, bodyTemplate=template))
+    await publish(hass)
+    client = await hass_client()
+    boundary = b"boundary"
+    params = b"--boundary\r\nContent-Disposition: form-data; name=\"params\"\r\nContent-Type: application/json\r\n\r\n{}\r\n"
+    file_headers = b"--boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"evil.png\"\r\nContent-Type: image/png\r\n"
+    if framing == "single_header":
+        file_headers += b"X-Padding: " + b"x" * (HTTP_PARAMS_MAX_BYTES + HTTP_MULTIPART_OVERHEAD_BYTES + 8192) + b"\r\n"
+    elif framing == "many_headers":
+        file_headers += b"".join(b"X-Padding-" + str(index).encode() + b": " + b"x" * 7000 + b"\r\n" for index in range(14))
+    if framing == "wrong_boundary":
+        raw = params.replace(b"--boundary", b"--wrong")
+    elif framing == "truncated":
+        raw = params + file_headers + b"\r\n" + PNG
+    else:
+        raw = params + file_headers + b"\r\n" + PNG + b"\r\n--boundary--\r\n"
+
+    async def chunks():
+        for offset in range(0, len(raw), 4096):
+            yield raw[offset:offset + 4096]
+
+    assert aiohttp.payload.AsyncIterablePayload(chunks()).size is None
+    response = await client.post("/api/fenton_home/http_proxy/items", data=chunks(), headers={
+        "Content-Type": "multipart/form-data; boundary=" + boundary.decode(),
+    })
+    if framing in ("single_header", "many_headers"):
+        assert response.status == 413
+        assert await response.json() == {"error": "upload_too_large"}
+    else:
+        assert response.status == 400
+        assert await response.json() == {"error": "body_invalid"}
+    assert calls == []
+    assert "Error handling request" not in caplog.text
+
+
 async def test_request_body_defaults_are_returned_by_put_and_list(hass, hass_ws_client):
     await start(hass)
     ws = await hass_ws_client()

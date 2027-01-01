@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from aiohttp.http_exceptions import LineTooLong
+
 
 class BodyTooLarge(Exception):
     """The stream exceeded its cap."""
+
+
+class FramingTooLarge(BodyTooLarge):
+    """Multipart framing exceeded its aggregate cap."""
 
 
 class CappedStream:
@@ -18,7 +24,7 @@ class CappedStream:
     def _count(self, chunk):
         self._read += len(chunk)
         if self._read > self._limit:
-            raise BodyTooLarge
+            raise FramingTooLarge
         return chunk
 
     async def read(self, size=-1):
@@ -34,9 +40,11 @@ class CappedStream:
         line_limit = min(max_line_length, remaining + 1) if max_line_length is not None else remaining + 1
         try:
             chunk = await self._stream.readline(max_line_length=line_limit)
+        except LineTooLong:
+            raise FramingTooLarge from None
         except ValueError:
-            if max_line_length is None:
-                raise BodyTooLarge from None
+            if max_line_length is None or line_limit < max_line_length:
+                raise FramingTooLarge from None
             raise
         return self._count(chunk)
 

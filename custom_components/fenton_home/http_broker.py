@@ -21,8 +21,9 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import aiohttp
 import voluptuous as vol
-from aiohttp import web
+from aiohttp import ClientPayloadError, web
 from aiohttp.abc import AbstractResolver
+from aiohttp.http_exceptions import BadHttpMessage, LineTooLong
 from aiohttp.resolver import ThreadedResolver
 from homeassistant.components import websocket_api
 from homeassistant.components.http import KEY_HASS, KEY_HASS_REFRESH_TOKEN_ID, KEY_HASS_USER, HomeAssistantView
@@ -33,7 +34,7 @@ from homeassistant.util.hass_dict import HassKey
 from yarl import URL
 
 from .const import *
-from .http_body import BodyTooLarge, CappedStream, read_capped
+from .http_body import BodyTooLarge, CappedStream, FramingTooLarge, read_capped
 from .http_policy import (
     ERRORS, IMAGES, MIMES, BrokerError, address_allowed, check_url, connection_view, fail, header_name, identifier,
     internal_path, is_private, normalize_connection, normalize_request, origin, redirect_url, referenced_requests,
@@ -785,38 +786,39 @@ class HttpProxyView(HomeAssistantView):
                 outer_max = file_max + HTTP_PARAMS_MAX_BYTES + HTTP_MULTIPART_OVERHEAD_BYTES
                 if request.content_length is not None and request.content_length > outer_max:
                     fail("upload_too_large")
-                reader = await request.multipart()
-                reader._content = CappedStream(request.content, outer_max)
                 try:
+                    reader = await request.multipart()
+                    reader._content = CappedStream(request.content, outer_max)
                     part = await reader.next()
-                except BodyTooLarge:
-                    fail("upload_too_large")
-                if part is None or part.name != "params" or part.headers.get("Content-Type", "").split(";")[0] != "application/json":
-                    fail()
-                try:
-                    raw = await read_capped(part, HTTP_PARAMS_MAX_BYTES)
-                    params = json.loads(raw, parse_constant=lambda _: fail("invalid_params"))
-                except (BodyTooLarge, ValueError, UnicodeError):
-                    fail("invalid_params")
-                if not isinstance(params, dict):
-                    fail("invalid_params")
-                if set(request.query):
-                    fail("invalid_params")
-                part = await reader.next()
-                if part is None or part.name != "file":
-                    fail()
-                content_type = part.headers.get("Content-Type", "").split(";")[0].lower()
-                if content_type not in req["bodyTemplate"]["contentTypes"]:
-                    fail("unsupported_upload")
-                try:
+                    if part is None or part.name != "params" or part.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                        fail("body_invalid")
+                    try:
+                        raw = await read_capped(part, HTTP_PARAMS_MAX_BYTES)
+                    except FramingTooLarge:
+                        raise
+                    except BodyTooLarge:
+                        fail("invalid_params")
+                    try:
+                        params = json.loads(raw, parse_constant=lambda _: fail("invalid_params"))
+                    except (ValueError, UnicodeError):
+                        fail("invalid_params")
+                    if not isinstance(params, dict):
+                        fail("invalid_params")
+                    if set(request.query):
+                        fail("invalid_params")
+                    part = await reader.next()
+                    if part is None or part.name != "file":
+                        fail("body_invalid")
+                    content_type = part.headers.get("Content-Type", "").split(";")[0].lower()
+                    if content_type not in req["bodyTemplate"]["contentTypes"]:
+                        fail("unsupported_upload")
                     raw = await read_capped(part, file_max)
-                except BodyTooLarge:
-                    fail("upload_too_large")
-                try:
                     if await reader.next() is not None:
-                        fail()
-                except BodyTooLarge:
+                        fail("body_invalid")
+                except (BodyTooLarge, LineTooLong):
                     fail("upload_too_large")
+                except (ValueError, ClientPayloadError, BadHttpMessage):
+                    fail("body_invalid")
             else:
                 if request.content_length is not None and request.content_length > file_max:
                     fail("upload_too_large")
@@ -828,6 +830,8 @@ class HttpProxyView(HomeAssistantView):
                     raw = await read_capped(request.content, file_max)
                 except BodyTooLarge:
                     fail("upload_too_large")
+                except (ValueError, ClientPayloadError):
+                    fail("body_invalid")
             result = await broker.run(user, request_id, params, file=(content_type, "upload", raw), caller=request.get(KEY_HASS_REFRESH_TOKEN_ID), rate=False)
             return web.json_response(result)
         except BrokerError as err:

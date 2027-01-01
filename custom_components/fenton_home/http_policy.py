@@ -40,6 +40,7 @@ class BrokerError(Exception):
 
 ERRORS = {
     "invalid_format": (400, "Invalid format"), "invalid_params": (400, "Invalid parameters"),
+    "body_invalid": (400, "Invalid body"),
     "request_unavailable": (404, "Request unavailable"), "not_found": (404, "Not found"),
     "not_published": (404, "Not published"), "forbidden": (403, "Forbidden"),
     "write_not_allowed": (403, "Write not allowed"), "confirm_write_required": (400, "Write confirmation required"),
